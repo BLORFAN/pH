@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>STI2D - Rapport pH Officiel - Dr.A.BLORFAN</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    
+    <style>
+        :root { --primary: #00f2fe; --bg: #0f172a; --card: #1e293b; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); color: white; margin: 0; padding: 20px; }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; border-bottom: 2px solid var(--card); padding-bottom: 15px; }
+        
+        .grid-top { display: grid; grid-template-columns: 1fr 2fr; gap: 20px; margin-bottom: 20px; }
+        .card { background: var(--card); padding: 20px; border-radius: 15px; box-shadow: 0 10px 20px rgba(0,0,0,0.3); position: relative;}
+        
+        .ph-display { font-size: 85px; font-weight: bold; color: var(--primary); margin: 5px 0; }
+        .meta-info { color: #94a3b8; font-size: 0.9em; margin-top: 10px; }
+        
+        .btn { border: none; padding: 12px 20px; border-radius: 8px; font-weight: bold; cursor: pointer; transition: 0.3s; }
+        .btn-connect { background: #3b82f6; color: white; }
+        .btn-pdf { background: #e11d48; color: white; margin-left: 10px; }
+        
+        #timestamp-pro { font-family: monospace; color: #4ade80; font-size: 1.1em; }
+        canvas { background: #111827; border-radius: 10px; padding: 10px; width: 100% !important; height: 320px !important; }
+
+        /* Style pour la zone de l'image de référence */
+        .reference-zone {
+            text-align: center;
+            margin-top: 20px;
+        }
+        .reference-image {
+            max-width: 100%; /* S'adapte à la largeur du conteneur */
+            height: auto;
+            max-height: 250px; /* Limite la hauteur pour optimiser l'espace */
+            border-radius: 10px;
+            border: 2px solid #334155;
+        }
+        .reference-title {
+            text-transform: uppercase;
+            font-size: 14px;
+            color: #94a3b8;
+            margin-bottom: 10px;
+            letter-spacing: 2px;
+        }
+
+        .footer {
+            text-align: center;
+            font-size: 0.75em;
+            color: #4ade80;
+            margin-top: 30px;
+            font-family: monospace;
+            letter-spacing: 1px;
+            border-top: 1px solid #334155;
+            padding-top: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="report-area">
+    <div class="header">
+        <div>
+            <h1 style="margin:0; color:var(--primary);">RAPPORT D'ANALYSE CHIMIQUE</h1>
+            <div id="timestamp-pro">SESSION DU : <span id="current-date">--/--/----</span> | <span id="current-time">--:--:--</span></div>
+        </div>
+        <div class="no-print">
+            <button id="btnConnect" class="btn btn-connect">🔌 CONNECTER USB</button>
+            <button id="btnPDF" class="btn btn-pdf">📄 GÉNÉRER PDF</button>
+        </div>
+    </div>
+
+    <div class="grid-top">
+        <div class="card" style="text-align: center; display: flex; flex-direction: column; justify-content: center;">
+            <div style="text-transform: uppercase; font-size: 12px; color:#94a3b8;">Mesure Directe</div>
+            <div id="phVal" class="ph-display">--.-</div>
+            <div id="solVal" style="font-size:1.4em; font-weight: 500;">Attente sonde...</div>
+            <hr style="border:0; border-top:1px solid #334155; margin:20px 0;">
+            <div style="color: #38bdf8; font-size: 1.2em;">🌡️ Température: <span id="tempVal">--</span> °C</div>
+            <div class="meta-info">Source: Arduino Mega 2560 (USB)</div>
+        </div>
+
+        <div class="card">
+            <canvas id="phChart"></canvas>
+        </div>
+    </div>
+
+    <div class="card reference-zone">
+        <div class="reference-title">Échelle de Référence de pH</div>
+        <img src="ValeurpHDifferentsMatérials.png" alt="Échelle de référence de pH" class="reference-image">
+    </div>
+
+    <div class="footer">
+        PROFESSEUR RÉFÉRENT : DR.A.BLORFAN | ANNÉE UNIVERSITAIRE 2026 | DÉPARTEMENT CHIMIE STI2D
+    </div>
+</div>
+
+<script>
+    let port, reader;
+    let phHistory = [];
+    let labels = [];
+
+    const ctx = document.getElementById('phChart').getContext('2d');
+    const chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: 'Évolution du pH',
+                data: phHistory,
+                borderColor: '#00f2fe',
+                borderWidth: 3,
+                backgroundColor: 'rgba(0, 242, 254, 0.1)',
+                fill: true,
+                tension: 0.3,
+                pointRadius: 0
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false, // Permet de fixer la hauteur via CSS
+            scales: {
+                y: { min: 0, max: 14, grid: { color: '#334155' }, ticks: { color: '#94a3b8' } },
+                x: { ticks: { color: '#94a3b8', maxRotation: 0 } }
+            },
+            plugins: { legend: { display: false } }
+        }
+    });
+
+    function updateClock() {
+        const now = new Date();
+        document.getElementById('current-date').innerText = now.toLocaleDateString('fr-FR');
+        document.getElementById('current-time').innerText = now.toLocaleTimeString('fr-FR');
+        return now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
+    setInterval(updateClock, 1000);
+
+    document.getElementById('btnConnect').onclick = async () => {
+        try {
+            port = await navigator.serial.requestPort();
+            await port.open({ baudRate: 9600 });
+            const decoder = new TextDecoderStream();
+            port.readable.pipeTo(decoder.writable);
+            reader = decoder.readable.getReader();
+            document.getElementById('btnConnect').innerText = "✅ CONNECTÉ";
+            readLoop();
+        } catch (e) { alert("Erreur: Sélectionnez le port COM de l'Arduino"); }
+    };
+
+    async function readLoop() {
+        let buffer = "";
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += value;
+            if (buffer.includes("\n")) {
+                let lines = buffer.split("\n");
+                buffer = lines.pop();
+                for (let line of lines) {
+                    try {
+                        let data = JSON.parse(line.trim());
+                        processData(data);
+                    } catch (e) {}
+                }
+            }
+        }
+    }
+
+    function processData(data) {
+        if(data.ph === "OFF") return;
+        
+        const ph = parseFloat(data.ph);
+        const timeStr = updateClock();
+
+        document.getElementById('phVal').innerText = ph.toFixed(2);
+        document.getElementById('tempVal').innerText = data.temp;
+        document.getElementById('solVal').innerText = data.sol;
+
+        labels.push(timeStr);
+        phHistory.push(ph);
+
+        if(phHistory.length > 40) {
+            phHistory.shift();
+            labels.shift();
+        }
+        chart.update('none');
+
+        const color = ph < 6.5 ? '#fb923c' : (ph > 7.5 ? '#60a5fa' : '#4ade80');
+        document.getElementById('phVal').style.color = color;
+    }
+
+    document.getElementById('btnPDF').onclick = () => {
+        const element = document.getElementById('report-area');
+        const now = new Date();
+        const fileName = `Rapport_pH_${now.toLocaleDateString().replace(/\//g, '-')}.pdf`;
+        
+        const buttons = document.querySelector('.no-print');
+        buttons.style.display = 'none';
+
+        const opt = {
+            margin:       10,
+            filename:     fileName,
+            image:        { type: 'jpeg', quality: 1 },
+            html2canvas:  { scale: 2, backgroundColor: '#0f172a' },
+            jsPDF:        { unit: 'mm', format: 'a4', orientation: 'landscape' }
+        };
+
+        html2pdf().set(opt).from(element).save().then(() => {
+            buttons.style.display = 'block';
+        });
+    };
+</script>
+
+</body>
+</html>
